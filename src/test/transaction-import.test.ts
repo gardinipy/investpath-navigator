@@ -9,7 +9,7 @@ import {
   parseQifContent,
 } from "@/lib/transaction-import";
 import { buildFinancialContext } from "@/lib/financial-context";
-import { generateDemoTransactions } from "@/lib/financial-utils";
+import { generateDemoTransactions } from "./fixtures/lancamentos-exemplo";
 
 describe("parseBrazilianNumber", () => {
   it("parseia valores brasileiros", () => {

@@ -41,8 +41,10 @@ export default function TransactionList({ limit, showDelete = false }: Props) {
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-sm font-medium truncate">{t.description}</p>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-muted-foreground truncate">
                 {t.category} · {formatDate(t.date)}
+                {t.account ? ` · ${t.account}` : ""}
+                {t.pending ? " · pendente" : ""}
               </p>
             </div>
             <span className={`text-sm font-semibold ${t.type === "income" ? "text-primary" : "text-destructive"}`}>

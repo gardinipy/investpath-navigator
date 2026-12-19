@@ -9,6 +9,7 @@ import TransactionsPage from "./pages/TransactionsPage";
 import BudgetPage from "./pages/BudgetPage";
 import SimulatorPage from "./pages/SimulatorPage";
 import AssistantPage from "./pages/AssistantPage";
+import BancosPage from "./pages/BancosPage";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -18,7 +19,7 @@ const App = () => (
     <TooltipProvider>
       <Sonner />
       <FinanceProvider>
-        <BrowserRouter>
+        <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
           <AppLayout>
             <Routes>
               <Route path="/" element={<Index />} />
@@ -26,6 +27,7 @@ const App = () => (
               <Route path="/budget" element={<BudgetPage />} />
               <Route path="/simulator" element={<SimulatorPage />} />
               <Route path="/assistant" element={<AssistantPage />} />
+              <Route path="/bancos" element={<BancosPage />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </AppLayout>

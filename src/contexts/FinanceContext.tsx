@@ -4,47 +4,73 @@ import React, {
   useState,
   useCallback,
   useEffect,
+  useMemo,
+  useRef,
 } from "react";
-import {
-  Transaction,
-  generateDemoTransactions,
-  getBusinessDay,
-} from "@/lib/financial-utils";
+import { Transaction, getBusinessDay } from "@/lib/financial-utils";
+import { bancosApi } from "@/lib/bancos-api";
+import { aplicarDadosDosBancos } from "@/lib/bancos-sync";
+import type { ContaBanco, RespostaDados, ResumoIgnoradas } from "@/lib/bancos-tipos";
+import { ehLancamentoDeExemplo } from "@/lib/dados-exemplo";
+
+/** Último retrato dos bancos (saldos e resumo da sincronização). */
+export interface ResumoBancos {
+  contas: ContaBanco[];
+  atualizadoEm: string;
+  importadas: number;
+  ignoradas: ResumoIgnoradas;
+  erros: string[];
+}
 
 interface FinanceContextType {
   transactions: Transaction[];
   addTransaction: (t: Omit<Transaction, "id">) => void;
   removeTransaction: (id: string) => void;
   importTransactions: (items: Omit<Transaction, "id">[]) => void;
+  /** Bancos (Meu Pluggy) */
+  bancos: ResumoBancos | null;
+  sincronizandoBancos: boolean;
+  sincronizarBancos: () => Promise<ResumoBancos>;
+  /** Lançamentos de exemplo criados por versões antigas do app. */
+  lancamentosDeExemplo: Transaction[];
+  removerLancamentosDeExemplo: () => number;
 }
 
 const FinanceContext = createContext<FinanceContextType | null>(null);
 
 const STORAGE_KEY = "meu_investpath_transacoes";
+const CHAVE_BANCOS = "meu_investpath_bancos_resumo";
+const CHAVE_IGNORADAS = "meu_investpath_bancos_ignoradas";
+const HORAS_AUTO_SYNC = 6;
+
+function ler<T>(chave: string, padrao: T): T {
+  try {
+    const salvo = localStorage.getItem(chave);
+    return salvo ? (JSON.parse(salvo) as T) : padrao;
+  } catch (error) {
+    console.error(`Erro ao ler ${chave} do localStorage`, error);
+    return padrao;
+  }
+}
+
+function gravar(chave: string, valor: unknown) {
+  try {
+    localStorage.setItem(chave, JSON.stringify(valor));
+  } catch (error) {
+    console.error(`Erro ao salvar ${chave} no localStorage`, error);
+  }
+}
 
 export function FinanceProvider({ children }: { children: React.ReactNode }) {
-  const [transactions, setTransactions] = useState<Transaction[]>(() => {
-    try {
-      const savedData = localStorage.getItem(STORAGE_KEY);
-      if (savedData) {
-        return JSON.parse(savedData);
-      }
-    } catch (error) {
-      console.error("Erro ao ler do localStorage", error);
-    }
-
-    return typeof generateDemoTransactions === "function"
-      ? generateDemoTransactions()
-      : generateDemoTransactions;
-  });
+  // Sem dados fictícios: começa vazio até você lançar algo ou conectar um banco.
+  const [transactions, setTransactions] = useState<Transaction[]>(() => ler<Transaction[]>(STORAGE_KEY, []));
+  const [bancos, setBancos] = useState<ResumoBancos | null>(() => ler<ResumoBancos | null>(CHAVE_BANCOS, null));
+  const [sincronizandoBancos, setSincronizando] = useState(false);
+  const ignoradasRef = useRef<Set<string>>(new Set(ler<string[]>(CHAVE_IGNORADAS, [])));
 
   // Salva no localStorage sempre que a lista de transações mudar
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(transactions));
-    } catch (error) {
-      console.error("Erro ao salvar no localStorage", error);
-    }
+    gravar(STORAGE_KEY, transactions);
   }, [transactions]);
 
   // AUTOMATIZAÇÃO INTELIGENTE: Verifica recorrências individualmente
@@ -161,7 +187,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const removeTransaction = useCallback((id: string) => {
-    setTransactions((prev) => prev.filter((t) => t.id !== id));
+    setTransactions((prev) => {
+      const alvo = prev.find((t) => t.id === id);
+      // Transação do banco apagada por você não volta na próxima sincronização.
+      if (alvo?.source === "bank" && alvo.externalId) {
+        ignoradasRef.current.add(alvo.externalId);
+        gravar(CHAVE_IGNORADAS, [...ignoradasRef.current]);
+      }
+      return prev.filter((t) => t.id !== id);
+    });
   }, []);
 
   const importTransactions = useCallback((items: Omit<Transaction, "id">[]) => {
@@ -172,9 +206,59 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     setTransactions((prev) => [...newItems, ...prev]);
   }, []);
 
+  const sincronizarBancos = useCallback(async (): Promise<ResumoBancos> => {
+    setSincronizando(true);
+    try {
+      const dados: RespostaDados = await bancosApi.dados();
+      const contasOk = new Set(dados.contasSincronizadas);
+      const resumo: ResumoBancos = {
+        contas: dados.contas,
+        atualizadoEm: dados.atualizadoEm,
+        importadas: dados.transacoes.filter((t) => contasOk.has(t.accountId)).length,
+        ignoradas: dados.ignoradas,
+        erros: dados.erros,
+      };
+      setTransactions((prev) => aplicarDadosDosBancos(prev, dados, ignoradasRef.current));
+      setBancos(resumo);
+      gravar(CHAVE_BANCOS, resumo);
+      return resumo;
+    } finally {
+      setSincronizando(false);
+    }
+  }, []);
+
+  // Ao abrir o app: busca os bancos se a última sincronização tiver mais de 6 h.
+  useEffect(() => {
+    const ultima = bancos?.atualizadoEm ? Date.parse(bancos.atualizadoEm) : 0;
+    if (Date.now() - ultima < HORAS_AUTO_SYNC * 3_600_000) return;
+    sincronizarBancos().catch(() => {
+      /* sem API local (ex.: build estático) ou Pluggy fora do ar: a tela Bancos mostra o erro */
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const lancamentosDeExemplo = useMemo(() => transactions.filter(ehLancamentoDeExemplo), [transactions]);
+
+  const removerLancamentosDeExemplo = useCallback(() => {
+    const quantidade = lancamentosDeExemplo.length;
+    const ids = new Set(lancamentosDeExemplo.map((t) => t.id));
+    setTransactions((prev) => prev.filter((t) => !ids.has(t.id)));
+    return quantidade;
+  }, [lancamentosDeExemplo]);
+
   return (
     <FinanceContext.Provider
-      value={{ transactions, addTransaction, removeTransaction, importTransactions }}
+      value={{
+        transactions,
+        addTransaction,
+        removeTransaction,
+        importTransactions,
+        bancos,
+        sincronizandoBancos,
+        sincronizarBancos,
+        lancamentosDeExemplo,
+        removerLancamentosDeExemplo,
+      }}
     >
       {children}
     </FinanceContext.Provider>

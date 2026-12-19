@@ -1,10 +1,11 @@
 import { Link, useLocation } from "react-router-dom";
-import { LayoutDashboard, ArrowUpDown, PiggyBank, TrendingUp, MessageCircle } from "lucide-react";
+import { LayoutDashboard, ArrowUpDown, PiggyBank, TrendingUp, MessageCircle, Landmark } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const navItems = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard },
   { to: "/transactions", label: "Transações", icon: ArrowUpDown },
+  { to: "/bancos", label: "Bancos", icon: Landmark },
   { to: "/budget", label: "Orçamento", icon: PiggyBank },
   { to: "/simulator", label: "Simulador", icon: TrendingUp },
   { to: "/assistant", label: "Consultor", icon: MessageCircle },
@@ -47,7 +48,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
         <div className="glass-card p-3 mt-4">
           <p className="text-xs text-muted-foreground">
-            Dados de demonstração. Os lançamentos ficam salvos neste navegador.
+            Seus lançamentos ficam salvos neste navegador. Bancos conectados pelo Meu Pluggy, só neste computador.
           </p>
         </div>
       </aside>

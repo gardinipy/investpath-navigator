@@ -15,6 +15,9 @@ dist-ssr
 .env.*
 !.env.example
 
+# itemIds das conexões com os bancos (Pluggy) — ficam só neste computador
+.dados-bancos/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
